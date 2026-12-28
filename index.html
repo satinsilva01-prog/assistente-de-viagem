@@ -1352,7 +1352,8 @@ function saveAjusteOdo(){
   const novoFuel=tank>0?Number((tank*(nivel/barCount)).toFixed(3)):0;
 
   if(!(Number(vv.odometerInitial)>0))vv.odometerInitial=novoOdo;
-  vv.odometerRef=Math.max(Number(vv.odometerRef)||0,novoOdo);
+  // Correção manual pode reduzir ou aumentar o odômetro; o valor informado é a referência real.
+  vv.odometerRef=novoOdo;
   vv.odometro=novoOdo;
   if(tank>0)vv.fuelL=novoFuel;
   vv.updatedAt=now;
