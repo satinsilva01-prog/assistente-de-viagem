@@ -879,7 +879,7 @@ function parseLocaleNumber(v){
 function getBackupLocalKeys(){
   return [NS,'assistente_viagem_historico_v1','assistente_viagem_eventos_v1','av_abastecimentos_v2','assistente_tomtom_api_key','assistente_tomtom_mode','assistente_tomtom_manual','assistente_viagem_veiculo_v1','assistente_viagem_vehicle_v1','cv2_veiculo_atual','veiculo_atual'];
 }
-function backupCompleto(){
+async function backupCompleto(){
   try{
     // Garante que os dados que usam chaves auxiliares estejam refletidos no estado.
     loadHistory(); loadFuelings(); save();
@@ -893,13 +893,35 @@ function backupCompleto(){
       state:clone(state),
       localStorage:localStorageData
     };
-    const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+    const json=JSON.stringify(payload,null,2);
+    const filename='backup-completo-assistente-de-viagem-'+new Date().toISOString().slice(0,10)+'.json';
+    const blob=new Blob([json],{type:'application/json'});
+    const file=new File([blob],filename,{type:'application/json',lastModified:Date.now()});
+
+    // Em Android, prioriza o compartilhamento nativo para permitir salvar em
+    // Arquivos/Downloads sem depender do gerenciador de download do WebView.
+    if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:'Backup completo - Assistente de Viagem'});
+      if($('backupCompletoMsg'))$('backupCompletoMsg').textContent='✅ Backup enviado ao compartilhamento do Android. Escolha Arquivos/Salvar para guardar o JSON.';
+      return true;
+    }
+
+    // Compatibilidade com navegadores que não oferecem compartilhamento de arquivos.
     const url=URL.createObjectURL(blob);
     const link=document.createElement('a');
-    link.href=url;link.download='backup-completo-assistente-de-viagem-'+new Date().toISOString().slice(0,10)+'.json';
-    document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
-    if($('backupCompletoMsg'))$('backupCompletoMsg').textContent='✅ Backup completo criado: carros, viagens, abastecimentos, manutenções e demais dados.';
-  }catch(e){alert('❌ Não foi possível criar o backup completo: '+(e?.message||'armazenamento indisponível'));}
+    link.href=url;link.download=filename;link.style.display='none';
+    document.body.appendChild(link);link.click();link.remove();
+    // Mantém a URL viva por mais tempo: alguns WebViews processam o download
+    // depois que o clique termina.
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    if($('backupCompletoMsg'))$('backupCompletoMsg').textContent='✅ Solicitação de download do backup enviada. Confira a pasta Downloads.';
+    return true;
+  }catch(e){
+    const msg=e?.name==='AbortError'?'Compartilhamento cancelado. Nenhum dado foi apagado.':(e?.message||'armazenamento indisponível');
+    if($('backupCompletoMsg'))$('backupCompletoMsg').textContent='❌ Falha ao exportar backup: '+msg;
+    alert('❌ Não foi possível salvar o backup: '+msg+'. Seus dados continuam no aplicativo.');
+    return false;
+  }
 }
 function restaurarBackupCompleto(file){
   if(!file)return;
@@ -928,20 +950,22 @@ function restaurarBackupCompleto(file){
   };
   reader.readAsText(file);
 }
-function backupEZerarCompleto(){
+async function backupEZerarCompleto(){
   const resumo='Isso fará primeiro um backup completo e depois apagará deste aparelho carros, viagens, abastecimentos, manutenções, histórico, eventos, configurações e a configuração do TomTom.';
   if(!confirm(resumo+'\n\nDeseja continuar?'))return;
-  backupCompleto();
-  setTimeout(()=>{
-    if(!confirm('O backup foi criado.\n\nAgora deseja ZERAR TODOS os dados do aplicativo? Você poderá restaurá-los usando o arquivo de backup.'))return;
-    getBackupLocalKeys().forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
-    state=clone(DEFAULT);
-    localStorage.setItem(NS,JSON.stringify(state));
-    loadHistory();loadFuelings();
-    renderAb();renderHistorico();render();renderSettings();
-    if($('backupCompletoMsg'))$('backupCompletoMsg').textContent='✅ Backup completo criado e todos os dados foram zerados.';
-    alert('✅ Aplicativo zerado. Agora você pode cadastrar os dados novamente ou restaurar o backup completo.');
-  },150);
+  const backupSalvo=await backupCompleto();
+  if(!backupSalvo){
+    alert('Os dados NÃO foram apagados porque o backup não foi concluído.');
+    return;
+  }
+  if(!confirm('O compartilhamento/download do backup foi acionado. Confirme que o arquivo foi salvo antes de zerar.\n\nDeseja ZERAR TODOS os dados do aplicativo?'))return;
+  getBackupLocalKeys().forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});
+  state=clone(DEFAULT);
+  localStorage.setItem(NS,JSON.stringify(state));
+  loadHistory();loadFuelings();
+  renderAb();renderHistorico();render();renderSettings();
+  if($('backupCompletoMsg'))$('backupCompletoMsg').textContent='✅ Backup exportado e dados zerados.';
+  alert('✅ Aplicativo zerado. Agora você pode cadastrar os dados novamente ou restaurar o backup completo.');
 }
 function renderFuelAdjustmentOptions(barCount,selected){const sel=$('ajusteCombNivel');if(!sel)return;const n=Math.max(1,Math.min(30,Math.round(Number(barCount)||8)));sel.innerHTML=Array.from({length:n+1},(_,i)=>`<option value="${i}">${i} / ${n}${i===0?' — Reserva':''}${i===n?' — Tanque cheio':''}</option>`).join('');sel.value=String(Math.max(0,Math.min(n,Number(selected)||0)));}
 function resetVehicleForm(){
